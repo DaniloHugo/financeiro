@@ -34,7 +34,20 @@ function salvar() {
   S.atualizadoEm = new Date().toISOString();
   localStorage.setItem(CHAVE, JSON.stringify(S));
   render();
+  if (window.financeiro.aoSalvar) window.financeiro.aoSalvar();
 }
+
+/* Ponte para a sincronização (js/sync.js). Trocar os dados por aqui não dispara um novo envio. */
+window.financeiro = {
+  get: () => S,
+  substituir(dados) {
+    S = Object.assign(vazio(), dados);
+    localStorage.setItem(CHAVE, JSON.stringify(S));
+    render();
+  },
+  render: () => render(),
+  aoSalvar: null,
+};
 
 /* ----------------------------- utilitários ----------------------------- */
 
@@ -236,7 +249,7 @@ const modal = document.getElementById('modal');
 const modalForm = document.getElementById('modal-form');
 document.getElementById('modal-cancelar').onclick = () => modal.close();
 
-function abrirForm({ titulo, texto = '', campos, valores = {}, aoSalvar }) {
+function abrirForm({ titulo, texto = '', campos, valores = {}, aoSalvar, semSalvar = false }) {
   document.getElementById('modal-titulo').textContent = titulo;
   document.getElementById('modal-texto').textContent = texto;
   document.getElementById('modal-campos').innerHTML = campos.map(c => {
@@ -251,6 +264,8 @@ function abrirForm({ titulo, texto = '', campos, valores = {}, aoSalvar }) {
     else if (c.tipo === 'inteiro') input = `<input name="${c.nome}" type="number" min="0" step="1" value="${esc(v ?? '')}" ${req}>`;
     else if (c.tipo === 'percentual') input = `<input name="${c.nome}" inputmode="decimal" placeholder="0" value="${esc(v ?? '')}">`;
     else if (c.tipo === 'mes') input = `<input name="${c.nome}" type="month" value="${esc(v ?? '')}" ${req}>`;
+    else if (c.tipo === 'email') input = `<input name="${c.nome}" type="email" autocomplete="username" value="${esc(v ?? '')}" ${req}>`;
+    else if (c.tipo === 'senha') input = `<input name="${c.nome}" type="password" minlength="8" autocomplete="${c.nova ? 'new-password' : 'current-password'}" ${req}>`;
     else input = `<input name="${c.nome}" value="${esc(v ?? '')}" ${req}>`;
     return `<div class="campo"><label>${esc(c.rotulo)}</label>${input}${dica}</div>`;
   }).join('');
@@ -265,7 +280,7 @@ function abrirForm({ titulo, texto = '', campos, valores = {}, aoSalvar }) {
       else if (c.tipo === 'percentual') d[c.nome] = parseFloat(String(el.value).replace(',', '.')) || 0;
       else d[c.nome] = el.value.trim();
     }
-    if (aoSalvar(d) !== false) { modal.close(); salvar(); }
+    if (aoSalvar(d) !== false) { modal.close(); if (!semSalvar) salvar(); }
   };
   modal.showModal();
   const primeiro = modal.querySelector('input,select');
@@ -737,12 +752,51 @@ function telaConfig() {
   h += S.receitas.length ? `<table><thead><tr><th>Descrição</th><th class="num">Dia</th><th class="num">Valor</th><th></th></tr></thead><tbody>
     ${S.receitas.map(r => `<tr><td>${esc(r.nome)} ${r.recorrente === false ? `<span class="selo">só ${esc(nomeMes(r.mes))}</span>` : ''}</td><td class="num">${r.dia}</td><td class="num">${fm(r.valor)}</td><td class="num">${botoesEditar('receita', r.id)}</td></tr>`).join('')}
     </tbody></table>` : '<div class="vazio">Nenhuma renda cadastrada.</div>';
+  h += `</div><h2>Conta e sincronização</h2><div class="cartao">${painelSync()}</div>`;
   const ultimo = S.ultimoBackup ? new Date(S.ultimoBackup).toLocaleString('pt-BR') : 'nunca';
-  h += `</div><h2>Backup</h2><div class="cartao">
-    <p>Os dados ficam salvos <strong>só neste navegador, nesta máquina</strong>. Se você limpar os dados do navegador, eles somem, então salve um backup de vez em quando.</p>
+  h += `<h2>Backup</h2><div class="cartao">
+    <p>Os dados ficam salvos neste aparelho${window.sync && window.sync.estado.usuario ? ' e na sua conta' : ''}. Um backup em arquivo de vez em quando é uma garantia a mais.</p>
     <p class="muted pequeno">Último backup: ${ultimo}</p>
     <div class="barra-acoes"><button class="sec" data-a="exportar">Salvar backup (.json)</button><button class="sec" data-a="importar">Restaurar backup</button><button class="lnk perigo" data-a="zerar">Apagar tudo</button></div></div>`;
   return h;
+}
+
+function painelSync() {
+  const sy = window.sync;
+  if (!sy) return '<p class="muted">Sincronização indisponível: sem internet ou ainda carregando. O app funciona normalmente neste aparelho.</p>';
+  if (!sy.configurado) return '<p class="muted">Sincronização ainda não configurada.</p>';
+  const e = sy.estado;
+  if (!e.usuario) {
+    return `<p>Entre na sua conta para ver os mesmos dados no celular e no computador.</p>
+      <div class="barra-acoes"><button class="pri" data-a="entrar">Entrar</button>${sy.cadastroAberto ? '<button class="sec" data-a="criar-conta">Criar conta</button>' : ''}</div>
+      ${e.erro ? `<div class="alerta critico"><span class="ic">!</span><span>${esc(e.erro)}</span></div>` : ''}`;
+  }
+  const status = {
+    ok: `<span class="selo bom">✓ sincronizado</span>`,
+    sincronizando: `<span class="selo">sincronizando…</span>`,
+    pendente: `<span class="selo atencao">alterações ainda não enviadas</span>`,
+    erro: `<span class="selo critico">! erro ao sincronizar</span>`,
+  }[e.status] || '';
+  return `<p>Conectado como <strong>${esc(e.usuario.email)}</strong> ${status}</p>
+    <p class="muted pequeno">Última sincronização: ${e.ultima ? new Date(e.ultima).toLocaleString('pt-BR') : 'ainda não'}. Sem internet, as alterações ficam guardadas e são enviadas quando a conexão voltar.</p>
+    ${e.erro ? `<div class="alerta critico"><span class="ic">!</span><span>${esc(e.erro)}</span></div>` : ''}
+    <div class="barra-acoes"><button class="sec" data-a="sincronizar">Sincronizar agora</button><button class="lnk perigo" data-a="sair">Sair da conta</button></div>`;
+}
+
+function formLogin(criar) {
+  abrirForm({
+    titulo: criar ? 'Criar conta' : 'Entrar',
+    semSalvar: true,
+    texto: criar ? 'Use um e-mail seu e uma senha forte (mínimo de 8 caracteres). Você vai receber um e-mail para confirmar.' : '',
+    campos: [
+      { nome: 'email', rotulo: 'E-mail', tipo: 'email', obrig: true },
+      { nome: 'senha', rotulo: 'Senha', tipo: 'senha', obrig: true, nova: criar },
+    ],
+    aoSalvar: d => {
+      (criar ? window.sync.criarConta(d.email, d.senha) : window.sync.entrar(d.email, d.senha))
+        .then(msg => { if (msg) alert(msg); render(); });
+    },
+  });
 }
 
 const telas = { painel: telaPainel, mes: telaMes, cartoes: telaCartoes, dividas: telaDividas, planejar: telaPlanejar, config: telaConfig };
@@ -786,6 +840,12 @@ document.getElementById('conteudo').addEventListener('click', e => {
       ui.mes = n === 0 ? mesAtual() : somaMes(ui.mes, n);
       return render();
     }
+    case 'entrar': return formLogin(false);
+    case 'criar-conta': return formLogin(true);
+    case 'sincronizar': return window.sync.sincronizar();
+    case 'sair':
+      if (!confirm('Sair da conta neste aparelho?')) return;
+      return window.sync.sair(confirm('Apagar também os dados guardados neste aparelho? (Eles continuam salvos na sua conta.)'));
     case 'exportar': return exportar();
     case 'importar': return arquivo.click();
     case 'zerar':
