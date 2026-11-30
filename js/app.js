@@ -825,7 +825,11 @@ const telas = { painel: telaPainel, mes: telaMes, cartoes: telaCartoes, dividas:
 
 function render() {
   if (!telas[ui.aba]) ui.aba = 'painel';
-  if (!ui.mes) ui.mes = mesAtual();
+  if (!ui.mes) {
+    // Se o mês atual já não tem nada pendente (ex.: fim do mês), abre direto no próximo.
+    const doMes = itensDoMes(mesAtual());
+    ui.mes = doMes.length && doMes.every(i => i.ok) ? somaMes(mesAtual(), 1) : mesAtual();
+  }
   document.querySelectorAll('#abas button').forEach(b => b.classList.toggle('ativa', b.dataset.aba === ui.aba));
   document.getElementById('conteudo').innerHTML = telas[ui.aba]();
 }
