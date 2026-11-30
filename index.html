@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Financeiro</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topo">
+    <h1>Financeiro</h1>
+    <nav id="abas" aria-label="Seções">
+      <button data-aba="painel">Painel</button>
+      <button data-aba="mes">Contas do mês</button>
+      <button data-aba="cartoes">Cartões</button>
+      <button data-aba="dividas">Dívidas</button>
+      <button data-aba="planejar">Planejar e guardar</button>
+      <button data-aba="config">Saldo e renda</button>
+    </nav>
+  </header>
+
+  <main id="conteudo"></main>
+
+  <dialog id="modal">
+    <form id="modal-form" method="dialog">
+      <h2 id="modal-titulo"></h2>
+      <p id="modal-texto" class="muted"></p>
+      <div id="modal-campos"></div>
+      <div class="acoes">
+        <button type="button" id="modal-cancelar" class="sec">Cancelar</button>
+        <button type="submit" class="pri">Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <input type="file" id="importar-arquivo" accept="application/json" hidden>
+  <script src="js/app.js"></script>
+</body>
+</html>

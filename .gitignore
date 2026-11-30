@@ -1,0 +1,7 @@
+# Backups com dados financeiros pessoais: nunca subir
+financeiro-backup-*.json
+*.json
+!package.json
+
+# Configuração local do Claude Code
+.claude/
