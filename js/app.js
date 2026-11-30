@@ -523,7 +523,30 @@ arquivo.onchange = async () => {
 
 /* ------------------------------ telas --------------------------------- */
 
-const tile = (rotulo, valor, nota = '', cls = '') => `<div class="cartao tile"><div class="rotulo">${rotulo}</div><div class="valor ${cls}">${valor}</div>${nota ? `<div class="nota">${nota}</div>` : ''}</div>`;
+/* Ícone e cor de cada categoria (a cor pinta o fundo do ícone). */
+const VISUAL_CAT = {
+  Moradia: ['🏠', '#6366f1'], Casamento: ['💍', '#ec4899'], Luz: ['💡', '#f59e0b'], 'Água': ['💧', '#0ea5e9'],
+  'Gás': ['🔥', '#f97316'], 'Internet/Telefone': ['📶', '#06b6d4'], Mercado: ['🛒', '#22c55e'], Transporte: ['🚗', '#3b82f6'],
+  'Saúde': ['💊', '#ef4444'], 'Educação': ['🎓', '#8b5cf6'], Assinaturas: ['🔁', '#a855f7'], Lazer: ['🍔', '#f43f5e'], Outros: ['📦', '#64748b'],
+};
+function chipCat(item) {
+  let [ic, cor] = VISUAL_CAT[item.categoria] || VISUAL_CAT.Outros;
+  if (item.tipo === 'rec' || item.entrada) [ic, cor] = ['💰', '#10b981'];
+  else if (item.tipo === 'fat') [ic, cor] = ['💳', '#6366f1'];
+  else if (item.tipo === 'div') [ic, cor] = ['🏦', '#ef4444'];
+  return `<span class="chip-cat" style="--c:${cor}" aria-hidden="true">${ic}</span>`;
+}
+const nomeCel = (item, nome, selos = '') => `<div class="nome-cel">${chipCat(item)}<div class="txt"><span class="titulo">${esc(nome)}</span>${selos.trim() ? `<span class="selos">${selos}</span>` : ''}</div></div>`;
+
+const ICONE_TILE = [
+  [/^Saldo/, '👛'], [/entrar|Entradas|Renda/, '💰'], [/pagar|Contas do mês|Outras contas/, '🧾'], [/^Sobra|^Resultado/, '🎯'],
+  [/deve|cartões|Faturas/, '💳'], [/Empréstimos|Parcelas de dívidas/, '🏦'], [/essenciais/, '🏠'],
+];
+const tile = (rotulo, valor, nota = '', cls = '') => {
+  const ic = (ICONE_TILE.find(([re]) => re.test(rotulo)) || [0, '📊'])[1];
+  const destaque = /^Sobra|^Resultado/.test(rotulo) ? ` destaque${cls === 'neg' ? ' ruim' : ''}` : '';
+  return `<div class="cartao tile${destaque}"><div class="topo-tile"><span class="ico" aria-hidden="true">${ic}</span><div class="rotulo">${rotulo}</div></div><div class="valor ${cls}">${valor}</div>${nota ? `<div class="nota">${nota}</div>` : ''}</div>`;
+};
 const medidor = (frac, cls = '') => `<div class="medidor ${cls}" role="meter" aria-valuenow="${Math.round(frac * 100)}" aria-valuemin="0" aria-valuemax="100"><span style="width:${Math.min(100, Math.max(0, frac * 100)).toFixed(1)}%"></span></div>`;
 const botoesEditar = (tipo, id) => `<button class="lnk" data-a="editar" data-t="${tipo}" data-id="${id}">editar</button><button class="lnk perigo" data-a="excluir" data-t="${tipo}" data-id="${id}">excluir</button>`;
 const seletorMes = () => `<div class="seletor-mes"><button class="mini" data-a="mes" data-n="-1" aria-label="Mês anterior">‹</button><strong>${nomeMes(ui.mes)}</strong><button class="mini" data-a="mes" data-n="1" aria-label="Próximo mês">›</button>${ui.mes !== mesAtual() ? '<button class="lnk" data-a="mes" data-n="0">voltar para hoje</button>' : ''}</div>`;
@@ -572,7 +595,6 @@ function tabelaItens(itens, ym, comSaldo) {
     if (comSaldo && !i.ok) saldo = r2(saldo + (i.entrada ? i.valor : -i.valor));
     const atrasado = !i.ok && !i.entrada && i.data < h0;
     const selos = [
-      i.entrada ? '<span class="selo bom">entrada</span>' : '',
       i.previsto ? '<span class="selo">previsto</span>' : '',
       i.essencial ? '<span class="selo">essencial</span>' : '',
       atrasado ? '<span class="selo critico">! vencida</span>' : '',
@@ -580,11 +602,11 @@ function tabelaItens(itens, ym, comSaldo) {
     const acao = i.tipo === 'fat'
       ? `<button class="lnk" data-a="fatura" data-id="${i.id}" data-m="${i.mes || ym}">valor</button>` : '';
     return `<tr class="${i.ok ? 'pago' : ''}">
-      <td>${fd(i.data)}</td>
-      <td class="nome">${esc(i.nome)} ${selos}</td>
+      <td class="data">${fd(i.data)}</td>
+      <td class="nome">${nomeCel(i, i.nome, selos)}</td>
       <td class="num ${i.entrada ? 'pos' : ''}">${i.entrada ? '+' : '−'} ${fm(i.valor)}</td>
-      ${comSaldo ? `<td class="num ${saldo < 0 && !i.ok ? 'neg' : ''}">${i.ok ? '' : fm(saldo)}</td>` : ''}
-      <td class="num">${acao}<button class="mini" data-a="pagar" data-t="${i.tipo}" data-id="${i.id}" data-m="${i.mes || ym}">${i.ok ? '✓ ' + (i.entrada ? 'recebido' : 'pago') : (i.entrada ? 'recebi' : 'paguei')}</button></td>
+      ${comSaldo ? `<td class="num ${saldo < 0 && !i.ok ? 'neg' : 'muted'}">${i.ok ? '' : fm(saldo)}</td>` : ''}
+      <td class="num">${acao}<button class="mini${i.ok ? ' feito' : ''}" data-a="pagar" data-t="${i.tipo}" data-id="${i.id}" data-m="${i.mes || ym}">${i.ok ? '✓ ' + (i.entrada ? 'recebido' : 'pago') : (i.entrada ? 'recebi' : 'paguei')}</button></td>
     </tr>`;
   }).join('');
   return `<table><thead><tr><th>Data</th><th>Descrição</th><th class="num">Valor</th>${comSaldo ? '<th class="num">Saldo depois</th>' : ''}<th></th></tr></thead><tbody>${linhas}</tbody></table>`;
@@ -624,12 +646,12 @@ function telaMes() {
     h += `<h2>Ordem sugerida de pagamento</h2>
       <p class="muted pequeno">Se o dinheiro não der para tudo, pague nesta ordem: primeiro o essencial (casa, luz, água), depois o cartão para fugir do rotativo, depois as dívidas com os juros mais altos. O que fica por último é o que menos custa atrasar.</p>
       <div class="cartao"><table><thead><tr><th>#</th><th>Conta</th><th>Prioridade</th><th class="num">Vence</th><th class="num">Valor</th></tr></thead><tbody>
-      ${ordem.map((i, n) => { const p = prioridade(i); return `<tr><td>${n + 1}</td><td>${esc(i.nome)}</td><td><span class="selo ${p.cls}">${p.rot}</span></td><td class="num">${fd(i.data)}</td><td class="num">${fm(i.valor)}</td></tr>`; }).join('')}
+      ${ordem.map((i, n) => { const p = prioridade(i); return `<tr><td class="data">${n + 1}º</td><td>${nomeCel(i, i.nome)}</td><td><span class="selo ${p.cls}">${p.rot}</span></td><td class="num">${fd(i.data)}</td><td class="num">${fm(i.valor)}</td></tr>`; }).join('')}
       </tbody></table></div>`;
   }
 
   h += `<h2>Contas cadastradas</h2><div class="cartao">${S.despesas.length ? `<table><thead><tr><th>Nome</th><th>Categoria</th><th class="num">Dia</th><th class="num">Valor</th><th></th></tr></thead><tbody>
-    ${S.despesas.map(d => `<tr><td>${esc(d.nome)} ${d.essencial ? '<span class="selo">essencial</span>' : ''} ${d.recorrente === false ? `<span class="selo">só ${esc(nomeMes(d.mes))}</span>` : ''} ${d.inicio ? `<span class="selo">desde ${esc(nomeMes(d.inicio))}</span>` : ''} ${d.ate ? `<span class="selo">até ${esc(nomeMes(d.ate))}</span>` : ''} ${d.cartaoId ? `<span class="selo">no cartão ${esc((S.cartoes.find(c => c.id === d.cartaoId) || {}).nome)}</span>` : ''}</td><td>${esc(d.categoria)}</td><td class="num">${d.dia}</td><td class="num">${fm(d.valor)}</td><td class="num">${botoesEditar('despesa', d.id)}</td></tr>`).join('')}
+    ${S.despesas.map(d => `<tr><td>${nomeCel(d, d.nome, `${d.essencial ? '<span class="selo">essencial</span>' : ''} ${d.recorrente === false ? `<span class="selo">só ${esc(nomeMes(d.mes))}</span>` : ''} ${d.inicio ? `<span class="selo">desde ${esc(nomeMes(d.inicio))}</span>` : ''} ${d.ate ? `<span class="selo">até ${esc(nomeMes(d.ate))}</span>` : ''} ${d.cartaoId ? `<span class="selo">no cartão ${esc((S.cartoes.find(c => c.id === d.cartaoId) || {}).nome)}</span>` : ''}`)}</td><td class="muted">${esc(d.categoria)}</td><td class="num">${d.dia}</td><td class="num">${fm(d.valor)}</td><td class="num">${botoesEditar('despesa', d.id)}</td></tr>`).join('')}
     </tbody></table>` : '<div class="vazio">Nenhuma conta ainda.</div>'}</div>`;
   return h;
 }
