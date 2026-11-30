@@ -4,7 +4,15 @@ App pessoal para organizar as finanças. Ele roda direto no navegador, sem insta
 
 ## Como abrir
 
-Dê dois cliques em `index.html` (ou arraste o arquivo para o Chrome ou o Edge). Para facilitar, crie um favorito.
+**Online:** https://danilohugo.github.io/financeiro/
+
+**No iPhone, como app:** abra o link no **Safari**, toque em Compartilhar e depois em **Adicionar à Tela de Início**. O app abre em tela cheia e funciona sem internet.
+No Android, abra no Chrome e toque em ⋮ e depois em **Instalar app**.
+
+**Sem internet, no computador:** dê dois cliques em `index.html`.
+
+> Cada aparelho guarda os próprios dados. Quem abre o link vê o app vazio: os seus números nunca saem do seu aparelho.
+> Para levar os dados de um aparelho para outro, use **Saldo e renda → Salvar backup** em um e **Restaurar backup** no outro.
 
 ## O que ele faz
 
