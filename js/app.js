@@ -795,3 +795,8 @@ document.getElementById('conteudo').addEventListener('click', e => {
 });
 
 render();
+
+/* App instalável e funcionando offline (só quando aberto por http/https, não por arquivo local). */
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('sw.js').catch(e => console.warn('Service worker não registrado', e));
+}

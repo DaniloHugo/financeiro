@@ -137,3 +137,19 @@ dialog h2 { margin-top: 0; }
 .campo.check input { width: auto; }
 .campo .dica { font-size: 12px; color: var(--muted); margin-top: 3px; }
 .acoes { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+
+/* Celular e app instalado (iPhone com barra de status sobre o app) */
+.topo { padding-top: calc(12px + env(safe-area-inset-top)); }
+.cartao { overflow-x: auto; }
+@media (max-width: 640px) {
+  body { font-size: 14px; }
+  .topo { padding-left: 12px; padding-right: 12px; }
+  #abas { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  #abas button { white-space: nowrap; padding: 8px 10px; }
+  main { padding: 14px 12px calc(40px + env(safe-area-inset-bottom)); }
+  .grade { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .grade2 { grid-template-columns: 1fr; }
+  .tile .valor { font-size: 19px; }
+  .cartao { padding: 12px; }
+  th, td { padding: 7px 4px; }
+}
