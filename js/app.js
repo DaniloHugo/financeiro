@@ -70,7 +70,7 @@ const difDias = (a, b) => Math.round((b - a) / 86400000);
 const fd = d => d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 const nomeMes = ym => { const s = dataNoMes(ym, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }); return s.charAt(0).toUpperCase() + s.slice(1); };
 
-const CATEGORIAS = ['Moradia', 'Luz', 'Água', 'Gás', 'Internet/Telefone', 'Mercado', 'Transporte', 'Saúde', 'Educação', 'Assinaturas', 'Lazer', 'Outros'];
+const CATEGORIAS = ['Moradia', 'Casamento', 'Luz', 'Água', 'Gás', 'Internet/Telefone', 'Mercado', 'Transporte', 'Saúde', 'Educação', 'Assinaturas', 'Lazer', 'Outros'];
 const ESSENCIAIS = ['Moradia', 'Luz', 'Água', 'Gás', 'Mercado', 'Saúde'];
 
 /* ------------------------------ cálculos ------------------------------- */
@@ -104,24 +104,34 @@ function parcelasRestantes(p, c) {
   return n;
 }
 
+/** A conta/renda vale neste mês? (recorrente dentro de início/fim, ou avulsa do mês) */
+function valeNoMes(x, ym) {
+  if (x.recorrente === false) return x.mes === ym;
+  return (!x.inicio || ym >= x.inicio) && (!x.ate || ym <= x.ate);
+}
+/** Contas fixas cobradas direto no cartão (assinaturas etc.): entram na fatura, não como conta separada. */
+const despesasNoCartao = (cartaoId, ym) => S.despesas.filter(d => d.cartaoId === cartaoId && valeNoMes(d, ym));
+
 function fatura(c, ym) {
   const registro = S.faturas.find(f => f.cartaoId === c.id && f.mes === ym);
   const parcelas = parcelasNoMes(c.id, ym);
-  const previsto = soma(parcelas, x => x.p.valorParcela);
+  const soParcelas = soma(parcelas, x => x.p.valorParcela);
+  const previsto = r2(soParcelas + soma(despesasNoCartao(c.id, ym), d => d.valor));
   const pg = S.pagamentos[`fat:${c.id}:${ym}`];
   return {
     valor: pg ? pg.valor : (registro ? registro.valor : previsto),
-    lancada: !!registro, previsto, registro, parcelas, paga: !!pg,
+    lancada: !!registro, previsto, soParcelas, registro, parcelas, paga: !!pg,
   };
 }
 
-/** Quanto do limite está comprometido: faturas não pagas + parcelas futuras. */
+/** Quanto do limite está comprometido: faturas lançadas não pagas + parcelas futuras.
+    Assinaturas futuras não contam: ainda não foram cobradas nem ocupam limite. */
 function comprometido(c) {
   const atual = mesAtual();
   let total = soma(S.faturas.filter(f => f.cartaoId === c.id && f.mes < atual && !S.pagamentos[`fat:${c.id}:${f.mes}`]), f => f.valor);
   for (let i = 0; i < 72; i++) {
     const f = fatura(c, somaMes(atual, i));
-    if (!f.paga) total += f.valor;
+    if (!f.paga) total += f.lancada ? f.valor : f.soParcelas;
   }
   return r2(total);
 }
@@ -130,12 +140,12 @@ function itensDoMes(ym) {
   const itens = [];
   const pago = k => S.pagamentos[k];
   for (const r of S.receitas) {
+    if (!valeNoMes(r, ym)) continue;
     const k = `rec:${r.id}:${ym}`;
     itens.push({ tipo: 'rec', id: r.id, nome: r.nome, valor: pago(k) ? pago(k).valor : r.valor, data: dataNoMes(ym, r.dia), entrada: true, ok: !!pago(k) });
   }
   for (const d of S.despesas) {
-    const vale = d.recorrente !== false ? true : d.mes === ym;
-    if (!vale) continue;
+    if (d.cartaoId || !valeNoMes(d, ym)) continue;
     const k = `desp:${d.id}:${ym}`;
     itens.push({ tipo: 'desp', id: d.id, nome: d.nome, valor: pago(k) ? pago(k).valor : d.valor, data: dataNoMes(ym, d.dia), categoria: d.categoria, essencial: !!d.essencial, ok: !!pago(k) });
   }
@@ -149,6 +159,7 @@ function itensDoMes(ym) {
       itens.push({ tipo: 'div', id: d.id, nome: d.nome, valor: pago(k) ? pago(k).valor : d.parcela, data: dataNoMes(ym, d.dia), juros: d.juros, ok: !!pago(k) });
     }
   }
+  itens.forEach(i => { i.mes = ym; });
   return itens.sort((a, b) => a.data - b.data);
 }
 
@@ -176,13 +187,12 @@ function ordemPagamento(ym) {
   });
 }
 
-function resumoMensal() {
-  const renda = soma(S.receitas, r => r.valor);
-  const fixas = S.despesas.filter(d => d.recorrente !== false);
+function resumoMensal(ym = mesAtual()) {
+  const renda = soma(S.receitas.filter(r => r.recorrente !== false && valeNoMes(r, ym)), r => r.valor);
+  const fixas = S.despesas.filter(d => d.recorrente !== false && !d.cartaoId && valeNoMes(d, ym));
   const essenciais = soma(fixas.filter(d => d.essencial), d => d.valor);
   const outrasFixas = soma(fixas.filter(d => !d.essencial), d => d.valor);
-  const atual = mesAtual();
-  const cartoes = soma(S.cartoes, c => fatura(c, atual).valor);
+  const cartoes = soma(S.cartoes, c => fatura(c, ym).valor);
   const parcelasDividas = soma(S.dividas.filter(d => d.parcelasRestantes > 0), d => d.parcela);
   const gastos = r2(essenciais + outrasFixas + cartoes + parcelasDividas);
   return { renda, essenciais, outrasFixas, cartoes, parcelasDividas, gastos, sobra: r2(renda - gastos) };
@@ -200,7 +210,7 @@ function alertas() {
   const itens = itensDoMes(atual);
   const atrasados = itens.filter(i => !i.entrada && !i.ok && i.data < h);
   if (atrasados.length) lista.push({ cls: 'critico', ic: '!', txt: `${atrasados.length} conta(s) vencida(s) sem pagamento: ${atrasados.map(i => esc(i.nome)).join(', ')}.` });
-  const semana = itens.filter(i => !i.entrada && !i.ok && i.data >= h && difDias(h, i.data) <= 7);
+  const semana = [...itens, ...itensDoMes(somaMes(atual, 1))].filter(i => !i.entrada && !i.ok && i.data >= h && difDias(h, i.data) <= 7);
   if (semana.length) lista.push({ cls: 'atencao', ic: '⏰', txt: `Vence em até 7 dias: ${semana.map(i => `${esc(i.nome)} (${fd(i.data)}, ${fm(i.valor)})`).join('; ')}.` });
 
   const pendentesSaida = soma(itens.filter(i => !i.entrada && !i.ok), i => i.valor);
@@ -287,14 +297,19 @@ const formularios = {
   receita: (id) => {
     const x = S.receitas.find(c => c.id === id) || {};
     abrirForm({
-      titulo: id ? 'Editar renda' : 'Nova renda mensal',
+      titulo: id ? 'Editar renda' : 'Nova renda',
       campos: [
         { nome: 'nome', rotulo: 'Descrição', obrig: true, padrao: 'Salário' },
         { nome: 'valor', rotulo: 'Valor líquido (R$)', tipo: 'dinheiro', obrig: true },
         { nome: 'dia', rotulo: 'Dia em que cai na conta', tipo: 'dia', obrig: true, padrao: 5 },
+        { nome: 'recorrente', rotulo: 'Entra todo mês', tipo: 'checkbox', padrao: true, dica: 'Desmarque para entradas avulsas: 13º, presente, freela, reembolso.' },
+        { nome: 'mes', rotulo: 'Mês (só para entrada avulsa)', tipo: 'mes', padrao: ui.mes },
       ],
       valores: x,
-      aoSalvar: d => { id ? Object.assign(x, d) : S.receitas.push({ id: uid(), ...d }); },
+      aoSalvar: d => {
+        if (!d.recorrente && !d.mes) { alert('Informe o mês da entrada avulsa.'); return false; }
+        id ? Object.assign(x, d) : S.receitas.push({ id: uid(), ...d });
+      },
     });
   },
   despesa: (id) => {
@@ -309,6 +324,9 @@ const formularios = {
         { nome: 'essencial', rotulo: 'É essencial (moradia, luz, água, saúde…)', tipo: 'checkbox', padrao: true },
         { nome: 'recorrente', rotulo: 'Repete todo mês', tipo: 'checkbox', padrao: true },
         { nome: 'mes', rotulo: 'Mês (só para conta que não repete)', tipo: 'mes', padrao: ui.mes },
+        { nome: 'inicio', rotulo: 'Começa em (opcional)', tipo: 'mes' },
+        { nome: 'ate', rotulo: 'Último mês (opcional)', tipo: 'mes', dica: 'Para parcelas combinadas com pessoas: pedra, edredom…' },
+        { nome: 'cartaoId', rotulo: 'É cobrada direto no cartão?', tipo: 'select', opcoes: [{ v: '', t: 'Não, pago separado' }, ...opcoesCartoes()], dica: 'Assinaturas no cartão entram na previsão da fatura, e não como conta separada.' },
       ],
       valores: x,
       aoSalvar: d => {
@@ -526,7 +544,7 @@ function telaPainel() {
   const al = alertas();
   h += `<h2>Atenção</h2>${al.length ? al.map(a => `<div class="alerta ${a.cls}"><span class="ic" aria-hidden="true">${a.ic}</span><span>${a.txt}</span></div>`).join('') : '<div class="alerta bom"><span class="ic">✓</span><span>Nada urgente por agora.</span></div>'}`;
 
-  h += `<div class="grade2"><div><h2>Próximas contas</h2><div class="cartao">${tabelaItens(itens.filter(i => !i.entrada && !i.ok).slice(0, 8), atual, false) || '<div class="vazio">Nenhuma conta pendente neste mês.</div>'}</div></div>
+  h += `<div class="grade2"><div><h2>Próximas contas</h2><div class="cartao">${tabelaItens([...itens, ...itensDoMes(somaMes(atual, 1))].filter(i => !i.entrada && !i.ok).slice(0, 8), atual, false) || '<div class="vazio">Nenhuma conta pendente.</div>'}</div></div>
     <div><h2>Qual cartão usar hoje</h2><div class="cartao">${rankingCartoes()}</div></div></div>`;
   return h;
 }
@@ -545,13 +563,13 @@ function tabelaItens(itens, ym, comSaldo) {
       atrasado ? '<span class="selo critico">! vencida</span>' : '',
     ].join(' ');
     const acao = i.tipo === 'fat'
-      ? `<button class="lnk" data-a="fatura" data-id="${i.id}" data-m="${ym}">valor</button>` : '';
+      ? `<button class="lnk" data-a="fatura" data-id="${i.id}" data-m="${i.mes || ym}">valor</button>` : '';
     return `<tr class="${i.ok ? 'pago' : ''}">
       <td>${fd(i.data)}</td>
       <td class="nome">${esc(i.nome)} ${selos}</td>
       <td class="num ${i.entrada ? 'pos' : ''}">${i.entrada ? '+' : '−'} ${fm(i.valor)}</td>
       ${comSaldo ? `<td class="num ${saldo < 0 && !i.ok ? 'neg' : ''}">${i.ok ? '' : fm(saldo)}</td>` : ''}
-      <td class="num">${acao}<button class="mini" data-a="pagar" data-t="${i.tipo}" data-id="${i.id}" data-m="${ym}">${i.ok ? '✓ ' + (i.entrada ? 'recebido' : 'pago') : (i.entrada ? 'recebi' : 'paguei')}</button></td>
+      <td class="num">${acao}<button class="mini" data-a="pagar" data-t="${i.tipo}" data-id="${i.id}" data-m="${i.mes || ym}">${i.ok ? '✓ ' + (i.entrada ? 'recebido' : 'pago') : (i.entrada ? 'recebi' : 'paguei')}</button></td>
     </tr>`;
   }).join('');
   return `<table><thead><tr><th>Data</th><th>Descrição</th><th class="num">Valor</th>${comSaldo ? '<th class="num">Saldo depois</th>' : ''}<th></th></tr></thead><tbody>${linhas}</tbody></table>`;
@@ -596,7 +614,7 @@ function telaMes() {
   }
 
   h += `<h2>Contas cadastradas</h2><div class="cartao">${S.despesas.length ? `<table><thead><tr><th>Nome</th><th>Categoria</th><th class="num">Dia</th><th class="num">Valor</th><th></th></tr></thead><tbody>
-    ${S.despesas.map(d => `<tr><td>${esc(d.nome)} ${d.essencial ? '<span class="selo">essencial</span>' : ''} ${d.recorrente === false ? `<span class="selo">só ${esc(nomeMes(d.mes))}</span>` : ''}</td><td>${esc(d.categoria)}</td><td class="num">${d.dia}</td><td class="num">${fm(d.valor)}</td><td class="num">${botoesEditar('despesa', d.id)}</td></tr>`).join('')}
+    ${S.despesas.map(d => `<tr><td>${esc(d.nome)} ${d.essencial ? '<span class="selo">essencial</span>' : ''} ${d.recorrente === false ? `<span class="selo">só ${esc(nomeMes(d.mes))}</span>` : ''} ${d.inicio ? `<span class="selo">desde ${esc(nomeMes(d.inicio))}</span>` : ''} ${d.ate ? `<span class="selo">até ${esc(nomeMes(d.ate))}</span>` : ''} ${d.cartaoId ? `<span class="selo">no cartão ${esc((S.cartoes.find(c => c.id === d.cartaoId) || {}).nome)}</span>` : ''}</td><td>${esc(d.categoria)}</td><td class="num">${d.dia}</td><td class="num">${fm(d.valor)}</td><td class="num">${botoesEditar('despesa', d.id)}</td></tr>`).join('')}
     </tbody></table>` : '<div class="vazio">Nenhuma conta ainda.</div>'}</div>`;
   return h;
 }
@@ -656,10 +674,9 @@ function telaDividas() {
 }
 
 function telaPlanejar() {
-  const r = resumoMensal();
-  const custoVida = r2(r.essenciais + r.outrasFixas + r.cartoes + r.parcelasDividas);
+  const r = resumoMensal(ui.mes);
   const reserva6 = r2((r.essenciais + r.outrasFixas + r.cartoes) * 6);
-  let h = '<h2>Raio-x do mês</h2>';
+  let h = `<h2>Raio-x do mês</h2>${seletorMes()}`;
   if (!r.renda) h += '<div class="alerta info"><span class="ic">i</span><span>Cadastre sua renda na aba "Saldo e renda" para ver o planejamento.</span></div>';
   h += `<div class="grade">
     ${tile('Renda mensal', fm(r.renda))}
@@ -718,7 +735,7 @@ function telaConfig() {
     <p class="muted pequeno">Quando você marca uma conta como paga ou um salário como recebido, o saldo da conta escolhida é atualizado sozinho.</p>` : '<div class="vazio">Nenhuma conta cadastrada.</div>';
   h += `</div><h2>Renda mensal</h2><div class="barra-acoes"><button class="pri" data-a="novo" data-t="receita">+ Nova renda</button></div><div class="cartao">`;
   h += S.receitas.length ? `<table><thead><tr><th>Descrição</th><th class="num">Dia</th><th class="num">Valor</th><th></th></tr></thead><tbody>
-    ${S.receitas.map(r => `<tr><td>${esc(r.nome)}</td><td class="num">${r.dia}</td><td class="num">${fm(r.valor)}</td><td class="num">${botoesEditar('receita', r.id)}</td></tr>`).join('')}
+    ${S.receitas.map(r => `<tr><td>${esc(r.nome)} ${r.recorrente === false ? `<span class="selo">só ${esc(nomeMes(r.mes))}</span>` : ''}</td><td class="num">${r.dia}</td><td class="num">${fm(r.valor)}</td><td class="num">${botoesEditar('receita', r.id)}</td></tr>`).join('')}
     </tbody></table>` : '<div class="vazio">Nenhuma renda cadastrada.</div>';
   const ultimo = S.ultimoBackup ? new Date(S.ultimoBackup).toLocaleString('pt-BR') : 'nunca';
   h += `</div><h2>Backup</h2><div class="cartao">
