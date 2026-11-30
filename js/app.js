@@ -1,7 +1,7 @@
 'use strict';
 
 /* =========================================================================
-   Financeiro — app pessoal de finanças que roda direto no navegador.
+   Fôlego — app pessoal de finanças que roda direto no navegador.
    Todos os dados ficam no localStorage desta máquina (nada vai para a internet).
    ========================================================================= */
 

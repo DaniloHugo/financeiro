@@ -1,4 +1,4 @@
-# Financeiro
+# Fôlego
 
 App pessoal para organizar as finanças. Ele roda direto no navegador, sem instalar nada e sem servidor.
 

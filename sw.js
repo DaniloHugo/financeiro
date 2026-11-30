@@ -1,7 +1,7 @@
 // Service worker: deixa o app abrir sem internet.
 // Estratégia "rede primeiro": sempre tenta a versão nova; se estiver offline, usa a cópia guardada.
 // Os dados financeiros NÃO passam por aqui: ficam no localStorage do aparelho.
-const CACHE = 'financeiro-v3';
+const CACHE = 'financeiro-v4';
 const ARQUIVOS = ['./', './index.html', './css/style.css', './js/app.js', './js/sync.js', './js/config.js', './manifest.webmanifest', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', e => {
