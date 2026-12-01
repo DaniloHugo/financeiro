@@ -174,6 +174,8 @@ function itensDoMes(ym) {
       itens.push({ tipo: 'div', id: d.id, nome: d.nome, valor: pago(k) ? pago(k).valor : d.parcela, data: dataNoMes(ym, d.dia), juros: d.juros, ok: !!pago(k) });
     }
   }
+  // Sua parte das contas da casa compartilhada (js/casa.js), quando você está logado e faz parte de uma casa.
+  if (window.casa && window.casa.itensPessoais) itens.push(...window.casa.itensPessoais(ym));
   itens.forEach(i => { i.mes = ym; });
   return itens.sort((a, b) => a.data - b.data);
 }
@@ -429,6 +431,7 @@ const formularios = {
 };
 
 function registrarPagamento(tipo, id, ym) {
+  if (tipo === 'casa') { ui.mes = ym; location.hash = 'casa'; return; }   // contas da casa são marcadas na aba Casa
   const k = `${tipo}:${id}:${ym}`;
   const pg = S.pagamentos[k];
   if (pg) {
@@ -827,14 +830,15 @@ function formLogin(criar) {
 const telas = { painel: telaPainel, mes: telaMes, cartoes: telaCartoes, dividas: telaDividas, planejar: telaPlanejar, config: telaConfig };
 
 function render() {
-  const tela = telas[ui.aba] || (window.telasExtras || {})[ui.aba];
-  if (!tela) { ui.aba = 'painel'; return render(); }
+  // Abas extras (Gastos, Casa) se registram em outros arquivos; até lá, mostra o Painel sem esquecer a aba pedida.
+  const tela = telas[ui.aba] || (window.telasExtras || {})[ui.aba] || telas.painel;
+  const abaVisivel = tela === telas.painel ? 'painel' : ui.aba;
   if (!ui.mes) {
     // Se o mês atual já não tem nada pendente (ex.: fim do mês), abre direto no próximo.
     const doMes = itensDoMes(mesAtual());
     ui.mes = doMes.length && doMes.every(i => i.ok) ? somaMes(mesAtual(), 1) : mesAtual();
   }
-  document.querySelectorAll('#abas button').forEach(b => b.classList.toggle('ativa', b.dataset.aba === ui.aba));
+  document.querySelectorAll('#abas button').forEach(b => b.classList.toggle('ativa', b.dataset.aba === abaVisivel));
   document.getElementById('conteudo').innerHTML = tela();
 }
 

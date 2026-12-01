@@ -111,10 +111,15 @@ if (sync.configurado) {
     atualizarTela();
   };
 
+  sync.sb = sb;   // usado também pela Casa compartilhada (js/casa.js)
+
   sb.auth.onAuthStateChange((evento, sessao) => {
     const antes = estado.usuario && estado.usuario.id;
     estado.usuario = sessao ? sessao.user : null;
-    if (estado.usuario && estado.usuario.id !== antes) setTimeout(sincronizar, 0);
+    if ((estado.usuario && estado.usuario.id) !== antes) {
+      if (estado.usuario) setTimeout(sincronizar, 0);
+      window.dispatchEvent(new CustomEvent('folego-sessao', { detail: estado.usuario }));
+    }
     atualizarTela();
   });
 
@@ -125,4 +130,5 @@ if (sync.configurado) {
   });
 }
 
+window.dispatchEvent(new Event('folego-sync-pronto'));
 atualizarTela();
