@@ -18,6 +18,8 @@ const vazio = () => ({
   parcelamentos: [],     // {id, cartaoId, descricao, valorParcela, totalParcelas, primeiraFatura}
   dividas: [],           // {id, nome, saldoDevedor, parcela, dia, juros, parcelasRestantes}
   metas: [],             // {id, nome, alvo, guardado, prazo}
+  importacoes: [],       // faturas anexadas: {id, cartaoId, mes, arquivo, lancamentos: [{d,m,y,descricao,valor,credito,parcela,categoria,dono}]}
+  regrasGastos: {},      // o que o app aprendeu com suas correções: "palavras da compra" -> {categoria, dono}
 });
 
 let S = carregar();
@@ -527,7 +529,8 @@ arquivo.onchange = async () => {
 const VISUAL_CAT = {
   Moradia: ['🏠', '#6366f1'], Casamento: ['💍', '#ec4899'], Luz: ['💡', '#f59e0b'], 'Água': ['💧', '#0ea5e9'],
   'Gás': ['🔥', '#f97316'], 'Internet/Telefone': ['📶', '#06b6d4'], Mercado: ['🛒', '#22c55e'], Transporte: ['🚗', '#3b82f6'],
-  'Saúde': ['💊', '#ef4444'], 'Educação': ['🎓', '#8b5cf6'], Assinaturas: ['🔁', '#a855f7'], Lazer: ['🍔', '#f43f5e'], Outros: ['📦', '#64748b'],
+  'Saúde': ['💊', '#ef4444'], 'Educação': ['🎓', '#8b5cf6'], Assinaturas: ['🔁', '#a855f7'], Lazer: ['🎟️', '#f43f5e'], Outros: ['📦', '#64748b'],
+  'Comer fora': ['🍔', '#f97316'], 'Combustível': ['⛽', '#3b82f6'], Compras: ['🛍️', '#d946ef'], Casa: ['🛠️', '#a16207'],
 };
 function chipCat(item) {
   let [ic, cor] = VISUAL_CAT[item.categoria] || VISUAL_CAT.Outros;
@@ -824,14 +827,15 @@ function formLogin(criar) {
 const telas = { painel: telaPainel, mes: telaMes, cartoes: telaCartoes, dividas: telaDividas, planejar: telaPlanejar, config: telaConfig };
 
 function render() {
-  if (!telas[ui.aba]) ui.aba = 'painel';
+  const tela = telas[ui.aba] || (window.telasExtras || {})[ui.aba];
+  if (!tela) { ui.aba = 'painel'; return render(); }
   if (!ui.mes) {
     // Se o mês atual já não tem nada pendente (ex.: fim do mês), abre direto no próximo.
     const doMes = itensDoMes(mesAtual());
     ui.mes = doMes.length && doMes.every(i => i.ok) ? somaMes(mesAtual(), 1) : mesAtual();
   }
   document.querySelectorAll('#abas button').forEach(b => b.classList.toggle('ativa', b.dataset.aba === ui.aba));
-  document.getElementById('conteudo').innerHTML = telas[ui.aba]();
+  document.getElementById('conteudo').innerHTML = tela();
 }
 
 /* ------------------------------ eventos ------------------------------- */
@@ -874,6 +878,9 @@ document.getElementById('conteudo').addEventListener('click', e => {
       return window.sync.sair(confirm('Apagar também os dados guardados neste aparelho? (Eles continuam salvos na sua conta.)'));
     case 'exportar': return exportar();
     case 'importar': return arquivo.click();
+    default:
+      if ((window.acoesExtras || {})[a]) return window.acoesExtras[a](b);
+      return;
     case 'zerar':
       if (confirm('Apagar TODOS os dados deste app? Faça um backup antes se quiser guardar.') && confirm('Tem certeza? Isso não pode ser desfeito.')) { S = vazio(); salvar(); }
       return;
