@@ -133,10 +133,23 @@ function fatura(c, ym) {
   const soParcelas = soma(parcelas, x => x.p.valorParcela);
   const previsto = r2(soParcelas + soma(despesasNoCartao(c.id, ym), d => d.valor));
   const pg = S.pagamentos[`fat:${c.id}:${ym}`];
+  const paga = !!pg && !pg.parcial;
+  const base = registro ? registro.valor : previsto;
+  const jaPago = pg ? pg.valor : 0;
   return {
-    valor: pg ? pg.valor : (registro ? registro.valor : previsto),
-    lancada: !!registro, previsto, soParcelas, registro, parcelas, paga: !!pg,
+    valor: paga ? pg.valor : base,                          // valor da fatura
+    falta: paga ? 0 : r2(Math.max(0, base - jaPago)),       // o que ainda falta pagar dela
+    jaPago, lancada: !!registro, previsto, soParcelas, registro, parcelas, paga,
   };
+}
+
+/* Situação de um pagamento/recebimento: nada feito, parcial (falta uma parte) ou quitado.
+   "valor" é o que ainda falta (é o que entra nas previsões); "total" é o valor cheio. */
+function situacao(k, esperado) {
+  const pg = S.pagamentos[k];
+  if (!pg) return { ok: false, parcial: false, jaPago: 0, valor: esperado, total: esperado };
+  if (pg.parcial) return { ok: false, parcial: true, jaPago: pg.valor, valor: r2(Math.max(0, esperado - pg.valor)), total: esperado };
+  return { ok: true, parcial: false, jaPago: pg.valor, valor: pg.valor, total: pg.valor };
 }
 
 /** Quanto do limite está comprometido: faturas lançadas não pagas + parcelas futuras.
@@ -146,32 +159,29 @@ function comprometido(c) {
   let total = soma(S.faturas.filter(f => f.cartaoId === c.id && f.mes < atual && !S.pagamentos[`fat:${c.id}:${f.mes}`]), f => f.valor);
   for (let i = 0; i < 72; i++) {
     const f = fatura(c, somaMes(atual, i));
-    if (!f.paga) total += f.lancada ? f.valor : f.soParcelas;
+    if (!f.paga) total += Math.max(0, (f.lancada ? f.valor : f.soParcelas) - f.jaPago);
   }
   return r2(total);
 }
 
 function itensDoMes(ym) {
   const itens = [];
-  const pago = k => S.pagamentos[k];
   for (const r of S.receitas) {
     if (!valeNoMes(r, ym)) continue;
-    const k = `rec:${r.id}:${ym}`;
-    itens.push({ tipo: 'rec', id: r.id, nome: r.nome, valor: pago(k) ? pago(k).valor : r.valor, data: dataNoMes(ym, r.dia), entrada: true, ok: !!pago(k) });
+    itens.push({ tipo: 'rec', id: r.id, nome: r.nome, ...situacao(`rec:${r.id}:${ym}`, r.valor), data: dataNoMes(ym, r.dia), entrada: true });
   }
   for (const d of S.despesas) {
     if (d.cartaoId || !valeNoMes(d, ym)) continue;
-    const k = `desp:${d.id}:${ym}`;
-    itens.push({ tipo: 'desp', id: d.id, nome: d.nome, valor: pago(k) ? pago(k).valor : d.valor, data: dataNoMes(ym, d.dia), categoria: d.categoria, essencial: !!d.essencial, ok: !!pago(k) });
+    itens.push({ tipo: 'desp', id: d.id, nome: d.nome, ...situacao(`desp:${d.id}:${ym}`, d.valor), data: dataNoMes(ym, d.dia), categoria: d.categoria, essencial: !!d.essencial });
   }
   for (const c of S.cartoes) {
     const f = fatura(c, ym);
-    if (f.valor > 0 || f.lancada) itens.push({ tipo: 'fat', id: c.id, nome: `Fatura ${c.nome}`, valor: f.valor, data: dataNoMes(ym, c.vencimento), previsto: !f.lancada && !f.paga, juros: c.jurosRotativo, ok: f.paga });
+    if (f.valor > 0 || f.lancada) itens.push({ tipo: 'fat', id: c.id, nome: `Fatura ${c.nome}`, valor: f.paga ? f.valor : f.falta, total: f.valor, jaPago: f.jaPago, parcial: !f.paga && f.jaPago > 0, data: dataNoMes(ym, c.vencimento), previsto: !f.lancada && !f.paga, juros: c.jurosRotativo, ok: f.paga });
   }
   for (const d of S.dividas) {
     const k = `div:${d.id}:${ym}`;
-    if (d.parcela > 0 && (d.parcelasRestantes > 0 || pago(k))) {
-      itens.push({ tipo: 'div', id: d.id, nome: d.nome, valor: pago(k) ? pago(k).valor : d.parcela, data: dataNoMes(ym, d.dia), juros: d.juros, ok: !!pago(k) });
+    if (d.parcela > 0 && (d.parcelasRestantes > 0 || S.pagamentos[k])) {
+      itens.push({ tipo: 'div', id: d.id, nome: d.nome, ...situacao(k, d.parcela), data: dataNoMes(ym, d.dia), juros: d.juros });
     }
   }
   // Sua parte das contas da casa compartilhada (js/casa.js), quando você está logado e faz parte de uma casa.
@@ -434,38 +444,53 @@ function registrarPagamento(tipo, id, ym) {
   if (tipo === 'casa') { ui.mes = ym; location.hash = 'casa'; return; }   // contas da casa são marcadas na aba Casa
   const k = `${tipo}:${id}:${ym}`;
   const pg = S.pagamentos[k];
-  if (pg) {
+  if (pg && !pg.parcial) {
     if (!confirm('Desmarcar este lançamento? O valor volta para o saldo da conta usada.')) return;
-    desfazerPagamento(tipo, id, k, pg);
+    desfazerPagamento(tipo, id, k);
     return salvar();
   }
   const item = itensDoMes(ym).find(i => i.tipo === tipo && i.id === id);
   if (!item) return;
+  const verbo = item.entrada ? 'recebido' : 'pago';
   abrirForm({
     titulo: item.entrada ? `Recebi: ${item.nome}` : `Paguei: ${item.nome}`,
+    texto: pg
+      ? `Já ${verbo}: ${fm(pg.valor)} de ${fm(item.total)}. Falta ${fm(item.valor)}.`
+      : `Se ${item.entrada ? 'entrou' : 'pagou'} só uma parte, coloque o valor ${verbo}: o restante continua pendente.`,
     campos: [
-      { nome: 'valor', rotulo: 'Valor (R$)', tipo: 'dinheiro', obrig: true },
+      { nome: 'valor', rotulo: `Valor ${verbo} agora (R$)`, tipo: 'dinheiro', obrig: true },
       { nome: 'conta', rotulo: item.entrada ? 'Entrou em qual conta' : 'Saiu de qual conta', tipo: 'select', opcoes: opcoesContas() },
+      { nome: 'quitar', rotulo: item.entrada ? 'Não vai entrar mais nada (fechar mesmo sendo menos)' : 'Conta quitada (fechar mesmo sendo menos)', tipo: 'checkbox', padrao: false,
+        dica: 'Marque quando o valor final foi menor que o previsto, como uma conta de luz mais barata. Sem marcar, a diferença fica pendente.' },
     ],
     valores: { valor: item.valor, conta: (S.contasBancarias[0] || {}).id || '' },
     aoSalvar: d => {
-      S.pagamentos[k] = { valor: d.valor, conta: d.conta || null, em: new Date().toISOString() };
+      const parciais = pg ? (pg.parciais || [{ valor: pg.valor, conta: pg.conta, em: pg.em }]) : [];
+      parciais.push({ valor: d.valor, conta: d.conta || null, em: new Date().toISOString() });
+      const totalFeito = r2(soma(parciais, p => p.valor));
+      const parcial = !d.quitar && totalFeito < r2(item.total) - 0.004;
+      S.pagamentos[k] = { valor: totalFeito, parciais, parcial, conta: d.conta || null, em: new Date().toISOString() };
       const conta = S.contasBancarias.find(c => c.id === d.conta);
       if (conta) conta.saldo = r2(conta.saldo + (item.entrada ? d.valor : -d.valor));
       if (tipo === 'div') {
         const dv = S.dividas.find(x => x.id === id);
-        dv.parcelasRestantes = Math.max(0, (dv.parcelasRestantes || 0) - 1);
+        if (!parcial) dv.parcelasRestantes = Math.max(0, (dv.parcelasRestantes || 0) - 1);
         dv.saldoDevedor = Math.max(0, r2(dv.saldoDevedor - d.valor));
       }
     },
   });
 }
-function desfazerPagamento(tipo, id, k, pg) {
-  const conta = S.contasBancarias.find(c => c.id === pg.conta);
-  if (conta) conta.saldo = r2(conta.saldo + (tipo === 'rec' ? -pg.valor : pg.valor));
+/** Desfaz tudo o que foi registrado (todas as partes) e devolve os valores às contas usadas. */
+function desfazerPagamento(tipo, id, k) {
+  const pg = S.pagamentos[k];
+  if (!pg) return;
+  for (const p of pg.parciais || [{ valor: pg.valor, conta: pg.conta }]) {
+    const conta = S.contasBancarias.find(c => c.id === p.conta);
+    if (conta) conta.saldo = r2(conta.saldo + (tipo === 'rec' ? -p.valor : p.valor));
+  }
   if (tipo === 'div') {
     const dv = S.dividas.find(x => x.id === id);
-    if (dv) { dv.parcelasRestantes = (dv.parcelasRestantes || 0) + 1; dv.saldoDevedor = r2(dv.saldoDevedor + pg.valor); }
+    if (dv) { if (!pg.parcial) dv.parcelasRestantes = (dv.parcelasRestantes || 0) + 1; dv.saldoDevedor = r2(dv.saldoDevedor + pg.valor); }
   }
   delete S.pagamentos[k];
 }
@@ -603,16 +628,19 @@ function tabelaItens(itens, ym, comSaldo) {
     const selos = [
       i.previsto ? '<span class="selo">previsto</span>' : '',
       i.essencial ? '<span class="selo">essencial</span>' : '',
-      atrasado ? '<span class="selo critico">! vencida</span>' : '',
+      i.parcial ? `<span class="selo atencao">${i.entrada ? 'recebido' : 'pago'} ${fm(i.jaPago)} de ${fm(i.total)}</span>` : '',
+      atrasado ? `<span class="selo critico">! ${i.parcial ? 'resto vencido' : 'vencida'}</span>` : '',
     ].join(' ');
     const acao = i.tipo === 'fat'
       ? `<button class="lnk" data-a="fatura" data-id="${i.id}" data-m="${i.mes || ym}">valor</button>` : '';
+    const desfazer = i.parcial ? `<button class="lnk perigo" data-a="desfazer-pag" data-t="${i.tipo}" data-id="${i.id}" data-m="${i.mes || ym}">desfazer</button>` : '';
+    const rotulo = i.ok ? '✓ ' + (i.entrada ? 'recebido' : 'pago') : i.parcial ? (i.entrada ? 'recebi mais' : 'paguei mais') : (i.entrada ? 'recebi' : 'paguei');
     return `<tr class="${i.ok ? 'pago' : ''}">
       <td class="data">${fd(i.data)}</td>
       <td class="nome">${nomeCel(i, i.nome, selos)}</td>
-      <td class="num ${i.entrada ? 'pos' : ''}">${i.entrada ? '+' : '−'} ${fm(i.valor)}</td>
+      <td class="num ${i.entrada ? 'pos' : ''}">${i.entrada ? '+' : '−'} ${fm(i.valor)}${i.parcial ? `<div class="muted pequeno" style="font-weight:500">${i.entrada ? 'falta entrar' : 'falta pagar'}</div>` : ''}</td>
       ${comSaldo ? `<td class="num ${saldo < 0 && !i.ok ? 'neg' : 'muted'}">${i.ok ? '' : fm(saldo)}</td>` : ''}
-      <td class="num">${acao}<button class="mini${i.ok ? ' feito' : ''}" data-a="pagar" data-t="${i.tipo}" data-id="${i.id}" data-m="${i.mes || ym}">${i.ok ? '✓ ' + (i.entrada ? 'recebido' : 'pago') : (i.entrada ? 'recebi' : 'paguei')}</button></td>
+      <td class="num">${acao}${desfazer}<button class="mini${i.ok ? ' feito' : ''}" data-a="pagar" data-t="${i.tipo}" data-id="${i.id}" data-m="${i.mes || ym}">${rotulo}</button></td>
     </tr>`;
   }).join('');
   return `<table><thead><tr><th>Data</th><th>Descrição</th><th class="num">Valor</th>${comSaldo ? '<th class="num">Saldo depois</th>' : ''}<th></th></tr></thead><tbody>${linhas}</tbody></table>`;
@@ -635,8 +663,8 @@ function telaMes() {
   const ym = ui.mes;
   const itens = itensDoMes(ym);
   const passado = ym < mesAtual();
-  const entradas = soma(itens.filter(i => i.entrada), i => i.valor);
-  const saidas = soma(itens.filter(i => !i.entrada), i => i.valor);
+  const entradas = soma(itens.filter(i => i.entrada), i => i.total ?? i.valor);
+  const saidas = soma(itens.filter(i => !i.entrada), i => i.total ?? i.valor);
   const ordem = ordemPagamento(ym);
   let h = seletorMes();
   h += `<div class="grade">
@@ -684,7 +712,7 @@ function telaCartoes() {
       <h3>Próximas faturas</h3>
       <table><thead><tr><th>Mês</th><th class="num">Vence</th><th class="num">Parcelas</th><th class="num">Valor</th><th>Situação</th><th></th></tr></thead><tbody>
       ${meses.map(m => { const f = fatura(c, m); return `<tr class="${f.paga ? 'pago' : ''}"><td class="nome">${nomeMes(m)}</td><td class="num">${fd(dataNoMes(m, c.vencimento))}</td><td class="num">${fm(f.previsto)}</td><td class="num">${fm(f.valor)}</td>
-        <td>${f.paga ? '<span class="selo bom">✓ paga</span>' : f.lancada ? '<span class="selo">lançada</span>' : '<span class="selo">só parcelas (prevista)</span>'}</td>
+        <td>${f.paga ? '<span class="selo bom">✓ paga</span>' : f.jaPago ? `<span class="selo atencao">pago ${fm(f.jaPago)}, falta ${fm(f.falta)}</span>` : f.lancada ? '<span class="selo">lançada</span>' : '<span class="selo">só parcelas (prevista)</span>'}</td>
         <td class="num"><button class="lnk" data-a="fatura" data-id="${c.id}" data-m="${m}">lançar valor</button><button class="mini" data-a="pagar" data-t="fat" data-id="${c.id}" data-m="${m}">${f.paga ? 'desfazer' : 'paguei'}</button></td></tr>`; }).join('')}
       </tbody></table>
       <h3 style="margin-top:16px">Compras parceladas</h3>
@@ -866,6 +894,10 @@ document.getElementById('conteudo').addEventListener('click', e => {
     case 'editar': return formularios[t](id);
     case 'excluir': return excluir(t, id);
     case 'pagar': return registrarPagamento(t, id, m);
+    case 'desfazer-pag':
+      if (!confirm('Desfazer tudo o que foi registrado neste lançamento? Os valores voltam para as contas usadas.')) return;
+      desfazerPagamento(t, id, `${t}:${id}:${m}`);
+      return salvar();
     case 'fatura': return formularios.fatura(id, m);
     case 'guardar': return guardarNaMeta(id, Number(b.dataset.s));
     case 'sugerir-reserva': return formularios.meta(null, { nome: 'Reserva de emergência', alvo: Number(b.dataset.v), guardado: 0 });

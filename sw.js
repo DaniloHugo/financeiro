@@ -2,7 +2,7 @@
 // Estratégia "rede primeiro": sempre busca a versão mais nova no servidor (ignorando a cópia
 // que o navegador guarda por alguns minutos); se estiver offline, usa a cópia guardada aqui.
 // Os dados financeiros NÃO passam por aqui: ficam no aparelho e na sua conta.
-const CACHE = 'financeiro-v7';
+const CACHE = 'financeiro-v8';
 const ARQUIVOS = ['./', './index.html', './css/style.css', './js/importar.js', './js/app.js', './js/casa.js', './js/sync.js', './js/config.js', './manifest.webmanifest', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', e => {

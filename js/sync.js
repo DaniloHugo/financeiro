@@ -1,7 +1,7 @@
 // Login e sincronização com o Supabase.
 // O app continua funcionando sem isto (sem internet, por exemplo): os dados ficam no aparelho
 // e são enviados quando a conexão voltar.
-import { SUPABASE_URL, SUPABASE_KEY, CADASTRO_ABERTO } from './config.js?v=7';
+import { SUPABASE_URL, SUPABASE_KEY, CADASTRO_ABERTO } from './config.js?v=8';
 
 const F = window.financeiro;
 const CHAVE_DONO = 'financeiro.nuvem.usuario';   // de quem são os dados guardados neste aparelho
