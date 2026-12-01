@@ -253,8 +253,15 @@ async function excluirAnexoCasa(id) {
   editarCasa(d => { d.anexos = d.anexos.filter(x => x.id !== id); }, [`anexo:${id}`]);
 }
 
+/* Se a conexão com o servidor ainda não carregou (ou o navegador misturou versões), avisa em vez de falhar calado. */
+const semServidor = () => {
+  if (casaSb()) return false;
+  alert('Não consegui falar com o servidor agora. Recarregue a página (Ctrl+F5 no computador; no celular, feche e abra o app) e tente de novo.');
+  return true;
+};
+
 Object.assign(window.acoesExtras = window.acoesExtras || {}, {
-  'casa-criar': () => abrirForm({
+  'casa-criar': () => !semServidor() && abrirForm({
     titulo: 'Criar a casa',
     texto: 'Depois você convida quem mora com você. Cada pessoa continua com as finanças pessoais separadas.',
     semSalvar: true,
@@ -269,7 +276,7 @@ Object.assign(window.acoesExtras = window.acoesExtras || {}, {
       });
     },
   }),
-  'casa-convidar': () => abrirForm({
+  'casa-convidar': () => !semServidor() && abrirForm({
     titulo: 'Convidar para a casa',
     texto: 'A pessoa precisa já ter uma conta no Fôlego. Ela vai ver só as contas da casa, nunca as suas finanças pessoais.',
     semSalvar: true,
